@@ -1,0 +1,52 @@
+name: build-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            ext: .exe
+          - goos: linux
+            goarch: amd64
+            ext: ""
+          - goos: linux
+            goarch: arm64
+            ext: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Compile
+        run: |
+          mkdir -p bin
+          cd probe
+          GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../bin/probe-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: bin/*
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+          merge-multiple: true
+      - name: Commit
+        run: |
+          chmod +x bin/probe-linux-* || true
+          sha256sum bin/* > bin/SHA256SUMS
+          git config user.name "build-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A bin
+          git commit -m "build" || echo "tidak ada perubahan"
+          git push
